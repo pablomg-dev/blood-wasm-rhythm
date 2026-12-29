@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Blood Rhythm — Tap Tempo & Metronome (WASM)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0d10'/%3E%3Cpath d='M32 10C32 10 16 28.5 16 40a16 16 0 0 0 32 0C48 28.5 32 10 32 10z' fill='%23ef4444'/%3E%3Cpath d='M23 41h4l3-7 4 12 3-5h4' fill='none' stroke='%230b0d10' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <style>
     :root {
       color-scheme: dark;
@@ -22,6 +23,11 @@
 
     * { box-sizing: border-box; }
 
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+
     body {
       margin: 0;
       min-height: 100svh;
@@ -38,6 +44,7 @@
     main {
       width: 100%;
       max-width: 560px;
+      min-width: 0;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 18px;
@@ -49,7 +56,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 8px 12px;
       margin-bottom: 20px;
     }
 
@@ -91,7 +99,7 @@
 
     .bpm-value {
       font-family: var(--mono);
-      font-size: clamp(3.4rem, 11vw, 4.8rem);
+      font-size: clamp(3.2rem, 13vw, 4.8rem);
       font-weight: 700;
       line-height: 1;
       letter-spacing: -0.04em;
@@ -144,14 +152,25 @@
     .slider-row {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
       margin-bottom: 16px;
     }
 
+    .slider-row .small {
+      flex: 0 0 auto;
+      min-width: 38px;
+      padding: 8px 6px;
+    }
+
     input[type="range"] {
-      flex: 1;
+      flex: 1 1 auto;
+      min-width: 0;
+      width: 100%;
       accent-color: var(--accent);
       cursor: pointer;
+      touch-action: manipulation;
     }
 
     .actions {
@@ -168,6 +187,11 @@
       margin-bottom: 14px;
     }
 
+    .row[aria-label="Beats per bar"] {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
     button {
       font: inherit;
       font-weight: 600;
@@ -177,6 +201,7 @@
       border-radius: 10px;
       padding: 10px 14px;
       cursor: pointer;
+      touch-action: manipulation;
       transition: background 100ms ease, border-color 100ms ease, transform 60ms ease;
     }
 
@@ -217,13 +242,13 @@
       font-family: var(--mono);
       font-size: 0.8rem;
       padding: 7px 10px;
-      flex: 1;
-      min-width: 44px;
+      flex: 1 1 0;
+      min-width: 0;
     }
 
     .metrics {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 8px;
       margin-top: 16px;
     }
@@ -234,6 +259,7 @@
       border-radius: 10px;
       padding: 10px 8px;
       text-align: center;
+      min-width: 0;
     }
 
     .metric .val {
@@ -257,10 +283,11 @@
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px 12px;
       font-family: var(--mono);
       font-size: 0.72rem;
       color: var(--muted);
+      word-break: break-word;
     }
 
     .hint {
@@ -268,6 +295,7 @@
       font-size: 0.76rem;
       text-align: center;
       margin: 6px 0 0;
+      line-height: 1.7;
     }
 
     kbd {
@@ -280,8 +308,20 @@
       color: var(--text);
     }
 
-    @media (max-width: 460px) {
-      .metrics { grid-template-columns: repeat(2, 1fr); }
+    @media (hover: none) {
+      .hint { display: none; }
+    }
+
+    @media (max-width: 480px) {
+      body { padding: 12px; }
+      main { padding: 16px; border-radius: 14px; }
+      .bpm-panel { padding: 18px 12px; }
+      .steps { gap: 8px; }
+      .step { width: 30px; height: 30px; font-size: 0.76rem; }
+      .slider-row { gap: 5px; }
+      .slider-row .small { min-width: 34px; padding: 7px 4px; font-size: 0.74rem; }
+      .row[aria-label="Beats per bar"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .actions { grid-template-columns: 1fr; }
     }
   </style>
