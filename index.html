@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blood Rhythm — Tap Tempo & Metronome (WASM)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d10;
+      --panel: #14181f;
+      --panel-2: #1b212b;
+      --border: #262e3b;
+      --text: #eef2f6;
+      --muted: #8b96a8;
+      --accent: #ef4444;
+      --accent-soft: rgba(239, 68, 68, 0.16);
+      --ok: #22c55e;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(239, 68, 68, 0.10), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      padding: 20px;
+    }
+
+    main {
+      width: 100%;
+      max-width: 560px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: var(--panel-2);
+      white-space: nowrap;
+    }
+
+    .badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+    .badge.err { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+
+    .bpm-panel {
+      text-align: center;
+      padding: 22px 16px;
+      border-radius: 14px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      margin-bottom: 18px;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .bpm-panel.pulse {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .bpm-value {
+      font-family: var(--mono);
+      font-size: clamp(3.4rem, 11vw, 4.8rem);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.04em;
+    }
+
+    .bpm-label {
+      margin-top: 6px;
+      font-size: 0.78rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .steps {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 20px 0 4px;
+    }
+
+    .step {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      font-weight: 600;
+      transition: transform 90ms ease, background 90ms ease, border-color 90ms ease, color 90ms ease;
+    }
+
+    .step.active {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+      transform: scale(1.12);
+    }
+
+    .step.active.downbeat {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    button {
+      font: inherit;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      transition: background 100ms ease, border-color 100ms ease, transform 60ms ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: #232b38;
+      border-color: #364152;
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      padding: 14px 18px;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: #dc2626;
+      border-color: #dc2626;
+    }
+
+    button.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fecaca;
+    }
+
+    .small {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 7px 10px;
+      flex: 1;
+      min-width: 44px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .metric {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+
+    .metric .val {
+      font-family: var(--mono);
+      font-size: 1.05rem;
+      font-weight: 650;
+    }
+
+    .metric .key {
+      margin-top: 2px;
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    footer {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-align: center;
+      margin: 6px 0 0;
+    }
+
+    kbd {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    @media (max-width: 460px) {
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .actions { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Blood Rhythm &middot; WASM</h1>
+      <span id="status-badge" class="badge">loading app.wasm…</span>
+    </header>
+
+    <section id="bpm-panel" class="bpm-panel" aria-live="polite">
+      <div id="bpm-value" class="bpm-value">—</div>
+      <div class="bpm-label">BPM &middot; <span id="interval-ms">—</span> ms / beat</div>
+      <div id="steps" class="steps" aria-label="Beats in bar"></div>
+    </section>
+
+    <div class="slider-row">
+      <button id="btn-m5" class="small" type="button" disabled>-5</button>
+      <button id="btn-m1" class="small" type="button" disabled>-1</button>
+      <input id="bpm-slider" type="range" min="30" max="300" value="120" aria-label="BPM" disabled>
+      <button id="btn-p1" class="small" type="button" disabled>+1</button>
+      <button id="btn-p5" class="small" type="button" disabled>+5</button>
+    </div>
+
+    <div class="actions">
+      <button id="btn-tap" class="primary" type="button" disabled>TAP TEMPO</button>
+      <button id="btn-toggle" type="button" disabled>Start</button>
+    </div>
+
+    <div class="row" aria-label="Beats per bar">
+      <button class="small sig" data-beats="2" type="button" disabled>2/4</button>
+      <button class="small sig" data-beats="3" type="button" disabled>3/4</button>
+      <button class="small sig" data-beats="4" type="button" disabled>4/4</button>
+      <button class="small sig" data-beats="5" type="button" disabled>5/4</button>
+      <button class="small sig" data-beats="6" type="button" disabled>6/8</button>
+      <button class="small sig" data-beats="7" type="button" disabled>7/8</button>
+    </div>
+
+    <div class="row">
+      <button id="btn-sound" class="small" type="button" disabled>Click Audio: Off</button>
+      <button id="btn-reset" class="small" type="button" disabled>Reset</button>
+    </div>
+
+    <section class="metrics" aria-label="State computed by Blood">
+      <div class="metric"><div id="m-state" class="val">STOPPED</div><div class="key">State</div></div>
+      <div class="metric"><div id="m-beat" class="val">0 / 4</div><div class="key">Step</div></div>
+      <div class="metric"><div id="m-total" class="val">0</div><div class="key">Total Beats</div></div>
+      <div class="metric"><div id="m-taps" class="val">0</div><div class="key">Taps</div></div>
+    </section>
+
+    <p class="hint">
+      <kbd>Space</kbd>/<kbd>T</kbd> Tap &middot;
+      <kbd>P</kbd>/<kbd>Enter</kbd> Start/Stop &middot;
+      <kbd>↑</kbd>/<kbd>↓</kbd> ±1 BPM &middot;
+      <kbd>R</kbd> Reset
+    </p>
+
+    <footer>
+      <span id="wasm-meta">wasm32-unknown-unknown &middot; 0 imports</span>
+      <span>Blood 0.0.26</span>
+    </footer>
+  </main>
+
+  <script>
+    const els = {
+      badge: document.getElementById("status-badge"),
+      panel: document.getElementById("bpm-panel"),
+      bpm: document.getElementById("bpm-value"),
+      interval: document.getElementById("interval-ms"),
+      steps: document.getElementById("steps"),
+      slider: document.getElementById("bpm-slider"),
+      tap: document.getElementById("btn-tap"),
+      toggle: document.getElementById("btn-toggle"),
+      sound: document.getElementById("btn-sound"),
+      reset: document.getElementById("btn-reset"),
+      m5: document.getElementById("btn-m5"),
+      m1: document.getElementById("btn-m1"),
+      p1: document.getElementById("btn-p1"),
+      p5: document.getElementById("btn-p5"),
+      sigs: Array.from(document.querySelectorAll(".sig")),
+      mState: document.getElementById("m-state"),
+      mBeat: document.getElementById("m-beat"),
+      mTotal: document.getElementById("m-total"),
+      mTaps: document.getElementById("m-taps"),
+      meta: document.getElementById("wasm-meta"),
+    };
+
+    let wasm = null;
+    let handle = 0n;
+    let timerId = null;
+    let audioEnabled = false;
+    let audioCtx = null;
+
+    function playClick(isDownbeat) {
+      if (!audioEnabled) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = isDownbeat ? 1040 : 680;
+      gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.045);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.05);
+    }
+
+    function flashPulse() {
+      els.panel.classList.add("pulse");
+      setTimeout(() => els.panel.classList.remove("pulse"), 95);
+    }
+
+    function renderSteps(beat, perBar) {
+      if (els.steps.childElementCount !== perBar) {
+        els.steps.textContent = "";
+        for (let i = 1; i <= perBar; i++) {
+          const d = document.createElement("div");
+          d.className = "step";
+          d.textContent = String(i);
+          els.steps.appendChild(d);
+        }
+      }
+      Array.from(els.steps.children).forEach((node, idx) => {
+        const isActive = idx + 1 === beat;
+        node.classList.toggle("active", isActive);
+        node.classList.toggle("downbeat", isActive && idx === 0);
+      });
+    }
+
+    function render() {
+      if (!wasm) return;
+      const bpm = wasm.rhythm_get_bpm(handle) >>> 0;
+      const interval = wasm.rhythm_interval_ms(handle) >>> 0;
+      const beat = wasm.rhythm_get_beat(handle) >>> 0;
+      const perBar = wasm.rhythm_get_beats_per_bar(handle) >>> 0;
+      const total = BigInt.asUintN(64, wasm.rhythm_get_total_beats(handle));
+      const taps = wasm.rhythm_get_tap_count(handle) >>> 0;
+      const playing = (wasm.rhythm_is_playing(handle) >>> 0) === 1;
+
+      els.bpm.textContent = String(bpm);
+      els.interval.textContent = String(interval);
+      els.slider.value = String(bpm);
+      els.mState.textContent = playing ? "PLAYING" : "STOPPED";
+      els.mBeat.textContent = `${beat} / ${perBar}`;
+      els.mTotal.textContent = total.toString();
+      els.mTaps.textContent = String(taps);
+      els.toggle.textContent = playing ? "Stop" : "Start";
+      els.toggle.classList.toggle("active", playing);
+      els.sigs.forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.dataset.beats) === perBar);
+      });
+      renderSteps(beat, perBar);
+    }
+
+    function stopTimer() {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+    }
+
+    function scheduleTick() {
+      stopTimer();
+      if (!wasm || (wasm.rhythm_is_playing(handle) >>> 0) !== 1) return;
+      const interval = wasm.rhythm_interval_ms(handle) >>> 0;
+      timerId = setTimeout(() => {
+        if ((wasm.rhythm_is_playing(handle) >>> 0) !== 1) return;
+        const beat = wasm.rhythm_tick(handle) >>> 0;
+        flashPulse();
+        playClick(beat === 1);
+        render();
+        scheduleTick();
+      }, interval);
+    }
+
+    function doTap() {
+      if (!wasm) return;
+      const nowMs = BigInt(Math.round(performance.now()));
+      wasm.rhythm_tap(handle, nowMs);
+      const beat = wasm.rhythm_get_beat(handle) >>> 0;
+      flashPulse();
+      playClick(beat === 1);
+      render();
+      if ((wasm.rhythm_is_playing(handle) >>> 0) === 1) scheduleTick();
+    }
+
+    function doToggle() {
+      if (!wasm) return;
+      const playing = (wasm.rhythm_toggle(handle) >>> 0) === 1;
+      if (playing) {
+        const beat = wasm.rhythm_tick(handle) >>> 0;
+        flashPulse();
+        playClick(beat === 1);
+        render();
+        scheduleTick();
+      } else {
+        stopTimer();
+        render();
+      }
+    }
+
+    function doAdjust(delta) {
+      if (!wasm) return;
+      wasm.rhythm_adjust_bpm(handle, delta | 0);
+      render();
+      if ((wasm.rhythm_is_playing(handle) >>> 0) === 1) scheduleTick();
+    }
+
+    function doReset() {
+      if (!wasm) return;
+      stopTimer();
+      wasm.rhythm_reset(handle);
+      render();
+    }
+
+    async function loadWasm() {
+      try {
+        let result;
+        if (WebAssembly.instantiateStreaming) {
+          try {
+            result = await WebAssembly.instantiateStreaming(fetch("./app.wasm"), {});
+          } catch (_) {
+            const bytes = await (await fetch("./app.wasm")).arrayBuffer();
+            result = await WebAssembly.instantiate(bytes, {});
+          }
+        } else {
+          const bytes = await (await fetch("./app.wasm")).arrayBuffer();
+          result = await WebAssembly.instantiate(bytes, {});
+        }
+        const importsCount = WebAssembly.Module.imports(result.module).length;
+        const exportsCount = WebAssembly.Module.exports(result.module).length;
+        wasm = result.instance.exports;
+        if (typeof wasm.__wasm_call_ctors === "function") wasm.__wasm_call_ctors();
+        handle = wasm.rhythm_new();
+
+        document.querySelectorAll("button, input").forEach((el) => { el.disabled = false; });
+        els.badge.textContent = "wasm ready";
+        els.badge.classList.add("ok");
+        els.meta.textContent = `wasm32-unknown-unknown · ${importsCount} imports · ${exportsCount} exports`;
+        render();
+      } catch (err) {
+        els.badge.textContent = "wasm error";
+        els.badge.classList.add("err");
+        els.meta.textContent = String(err);
+        console.error(err);
+      }
+    }
+
+    els.tap.addEventListener("click", doTap);
+    els.toggle.addEventListener("click", doToggle);
+    els.reset.addEventListener("click", doReset);
+    els.m5.addEventListener("click", () => doAdjust(-5));
+    els.m1.addEventListener("click", () => doAdjust(-1));
+    els.p1.addEventListener("click", () => doAdjust(1));
+    els.p5.addEventListener("click", () => doAdjust(5));
+    els.slider.addEventListener("input", (e) => {
+      if (!wasm) return;
+      wasm.rhythm_set_bpm(handle, Number(e.target.value) >>> 0);
+      render();
+      if ((wasm.rhythm_is_playing(handle) >>> 0) === 1) scheduleTick();
+    });
+    els.sigs.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!wasm) return;
+        wasm.rhythm_set_beats_per_bar(handle, Number(btn.dataset.beats) >>> 0);
+        render();
+      });
+    });
+    els.sound.addEventListener("click", () => {
+      audioEnabled = !audioEnabled;
+      els.sound.textContent = audioEnabled ? "Click Audio: On" : "Click Audio: Off";
+      els.sound.classList.toggle("active", audioEnabled);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat || e.target === els.slider) return;
+      if (e.code === "Space" || e.key === "t" || e.key === "T") {
+        e.preventDefault();
+        doTap();
+      } else if (e.key === "p" || e.key === "P" || e.key === "Enter") {
+        if (document.activeElement?.tagName === "BUTTON" && e.key === "Enter") return;
+        e.preventDefault();
+        doToggle();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        doAdjust(e.shiftKey ? 5 : 1);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        doAdjust(e.shiftKey ? -5 : -1);
+      } else if (e.key === "r" || e.key === "R") {
+        e.preventDefault();
+        doReset();
+      }
+    });
+
+    window.addEventListener("beforeunload", () => {
+      stopTimer();
+      if (wasm && handle) wasm.rhythm_drop(handle);
+    });
+
+    loadWasm();
+  </script>
+</body>
+</html>
