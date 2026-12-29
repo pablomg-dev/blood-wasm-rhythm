@@ -1,0 +1,9 @@
+Package {
+    name: "blood-wasm-app"
+    version: "0.1.0"
+    src: "."
+    entry: "rhythm.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["rhythm_*"] }
+}

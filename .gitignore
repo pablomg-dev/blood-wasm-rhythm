@@ -1,0 +1,8 @@
+# Blood cache / build artifacts
+.blood/
+*.tmp
+target/
+
+# OS / editor noise
+.DS_Store
+*.swp

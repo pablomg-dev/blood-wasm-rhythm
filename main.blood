@@ -1,0 +1,331 @@
+/// Tap Tempo / Metronome & Rhythm Counter compiled to `wasm32-unknown-unknown`.
+/// Zero host imports: state lives inside Blood via `std.hot` opaque `u64` handles.
+namespace rhythm
+
+const MIN_BPM: u32 = 30
+const MAX_BPM: u32 = 300
+const DEFAULT_BPM: u32 = 120
+const DEFAULT_BEATS: u32 = 4
+const MAX_TAP_GAP_MS: u64 = 3000
+const MIN_TAP_GAP_MS: u64 = 150
+const WINDOW_LEN: u64 = 8
+
+@derive(Copy, Eq, Show)
+pub struct RhythmState {
+    bpm: u32
+    beats_per_bar: u32
+    beat: u32
+    total_beats: u64
+    playing: bool
+    tap_count: u32
+    last_tap_ms: u64
+    intervals: [u64; 8]
+    interval_count: u64
+    interval_idx: u64
+}
+
+pub fn initial_state() -> RhythmState {
+    RhythmState {
+        bpm: DEFAULT_BPM
+        beats_per_bar: DEFAULT_BEATS
+        beat: 0
+        total_beats: 0
+        playing: false
+        tap_count: 0
+        last_tap_ms: 0
+        intervals: [0u64; 8]
+        interval_count: 0
+        interval_idx: 0
+    }
+}
+
+fn clamp_bpm(bpm: u32) -> u32 {
+    if bpm < MIN_BPM {
+        MIN_BPM
+    } else if bpm > MAX_BPM {
+        MAX_BPM
+    } else {
+        bpm
+    }
+}
+
+fn clamp_beats(beats: u32) -> u32 {
+    if beats < 1 {
+        1
+    } else if beats > 16 {
+        16
+    } else {
+        beats
+    }
+}
+
+fn compute_bpm(s: RhythmState) -> u32 {
+    if s.interval_count == 0 {
+        return s.bpm
+    }
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i < s.interval_count {
+        sum += s.intervals[i]
+        i += 1
+    }
+    let avg = sum / s.interval_count
+    if avg == 0 {
+        return s.bpm
+    }
+    let rounded = (60000u64 + (avg / 2u64)) / avg
+    clamp_bpm(rounded.to_u32())
+}
+
+fn advance_beat(mut s: RhythmState) -> u32 {
+    let next = if s.beat >= s.beats_per_bar { 1u32 } else { s.beat + 1u32 }
+    s.beat = next
+    s.total_beats += 1
+    next
+}
+
+pub fn apply_tap(mut s: RhythmState, now_ms: u64) -> u32 {
+    let has_prev = s.last_tap_ms > 0 && now_ms > s.last_tap_ms
+    if has_prev {
+        let dt = now_ms - s.last_tap_ms
+        if dt > MAX_TAP_GAP_MS {
+            // Long pause: start a fresh tempo window.
+            s.interval_count = 0
+            s.interval_idx = 0
+            s.tap_count = 1
+        } else if dt >= MIN_TAP_GAP_MS {
+            s.intervals[s.interval_idx] = dt
+            s.interval_idx = (s.interval_idx + 1) % WINDOW_LEN
+            if s.interval_count < WINDOW_LEN {
+                s.interval_count += 1
+            }
+            s.tap_count += 1
+            s.bpm = compute_bpm(s)
+        }
+    } else {
+        s.tap_count += 1
+    }
+    s.last_tap_ms = now_ms
+    let _ = advance_beat(mut s)
+    s.bpm
+}
+
+pub fn apply_set_bpm(mut s: RhythmState, bpm: u32) -> u32 {
+    s.bpm = clamp_bpm(bpm)
+    s.bpm
+}
+
+pub fn apply_adjust_bpm(mut s: RhythmState, delta: i32) -> u32 {
+    let next = s.bpm.to_i32() + delta
+    if next < MIN_BPM.to_i32() {
+        s.bpm = MIN_BPM
+    } else if next > MAX_BPM.to_i32() {
+        s.bpm = MAX_BPM
+    } else {
+        s.bpm = next.to_u32()
+    }
+    s.bpm
+}
+
+pub fn apply_set_beats(mut s: RhythmState, beats: u32) -> u32 {
+    let clamped = clamp_beats(beats)
+    s.beats_per_bar = clamped
+    if s.beat > clamped {
+        s.beat = 1
+    }
+    clamped
+}
+
+pub fn interval_ms(bpm: u32) -> u32 {
+    let safe = clamp_bpm(bpm)
+    (60000u32 + (safe / 2u32)) / safe
+}
+
+// ── WebAssembly C ABI exports ──────────────────────────────────────────────────
+
+@export("rhythm_new")
+pub fn rhythm_new() -> u64 {
+    std.hot.box_new<RhythmState>(initial_state())
+}
+
+@export("rhythm_drop")
+pub fn rhythm_drop(handle: u64) -> bool {
+    std.hot.try_box_drop<RhythmState>(handle)
+}
+
+@export("rhythm_tap")
+pub fn rhythm_tap(handle: u64, now_ms: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    apply_tap(mut s, now_ms)
+}
+
+@export("rhythm_tick")
+pub fn rhythm_tick(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    if !s.playing {
+        return s.beat
+    }
+    advance_beat(mut s)
+}
+
+@export("rhythm_toggle")
+pub fn rhythm_toggle(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    s.playing = !s.playing
+    if s.playing { 1u32 } else { 0u32 }
+}
+
+@export("rhythm_set_bpm")
+pub fn rhythm_set_bpm(handle: u64, bpm: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    apply_set_bpm(mut s, bpm)
+}
+
+@export("rhythm_adjust_bpm")
+pub fn rhythm_adjust_bpm(handle: u64, delta: i32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    apply_adjust_bpm(mut s, delta)
+}
+
+@export("rhythm_set_beats_per_bar")
+pub fn rhythm_set_beats_per_bar(handle: u64, beats: u32) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    apply_set_beats(mut s, beats)
+}
+
+@export("rhythm_reset")
+pub fn rhythm_reset(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    s = initial_state()
+    std.hot.box_put<RhythmState>(handle, move s)
+    DEFAULT_BPM
+}
+
+@export("rhythm_get_bpm")
+pub fn rhythm_get_bpm(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    s.bpm
+}
+
+@export("rhythm_get_beat")
+pub fn rhythm_get_beat(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    s.beat
+}
+
+@export("rhythm_get_beats_per_bar")
+pub fn rhythm_get_beats_per_bar(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    s.beats_per_bar
+}
+
+@export("rhythm_get_total_beats")
+pub fn rhythm_get_total_beats(handle: u64) -> u64 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u64 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    s.total_beats
+}
+
+@export("rhythm_get_tap_count")
+pub fn rhythm_get_tap_count(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    s.tap_count
+}
+
+@export("rhythm_is_playing")
+pub fn rhythm_is_playing(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    if s.playing { 1u32 } else { 0u32 }
+}
+
+@export("rhythm_interval_ms")
+pub fn rhythm_interval_ms(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<RhythmState>(handle) else { return 0u32 }
+    defer { std.hot.box_put<RhythmState>(handle, move s) }
+    interval_ms(s.bpm)
+}
+
+/// Keep-alive anchor for `cdylib` rooting so every `@export` stays linked.
+@export("rhythm_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5248_5954 {
+        let h = rhythm_new()
+        let _ = rhythm_tap(h, 1000u64)
+        let _ = rhythm_tap(h, 1500u64)
+        let _ = rhythm_toggle(h)
+        let _ = rhythm_tick(h)
+        let _ = rhythm_set_bpm(h, 128u32)
+        let _ = rhythm_adjust_bpm(h, -8i32)
+        let _ = rhythm_set_beats_per_bar(h, 4u32)
+        let _ = rhythm_get_bpm(h)
+        let _ = rhythm_get_beat(h)
+        let _ = rhythm_get_beats_per_bar(h)
+        let _ = rhythm_get_total_beats(h)
+        let _ = rhythm_get_tap_count(h)
+        let _ = rhythm_is_playing(h)
+        let _ = rhythm_interval_ms(h)
+        let _ = rhythm_reset(h)
+        let _ = rhythm_drop(h)
+    }
+    0x5248_5954
+}
+
+// ── Unit tests ─────────────────────────────────────────────────────────────────
+
+test "tap tempo calculates steady 120 bpm" {
+    let s = initial_state()
+    let _ = apply_tap(mut s, 1000u64)
+    let _ = apply_tap(mut s, 1500u64)
+    let bpm = apply_tap(mut s, 2000u64)
+    assert bpm == 120u32
+    assert s.tap_count == 3u32
+    assert s.beat == 3u32
+    assert s.total_beats == 3u64
+}
+
+test "tap tempo resets window after long pause" {
+    let s = initial_state()
+    let _ = apply_tap(mut s, 1000u64)
+    let _ = apply_tap(mut s, 1500u64)
+    // Pause > 3000ms restarts the tap window.
+    let _ = apply_tap(mut s, 6000u64)
+    assert s.tap_count == 1u32
+    assert s.interval_count == 0u64
+    let bpm = apply_tap(mut s, 6400u64)
+    assert bpm == 150u32
+}
+
+test "beat wraps around beats_per_bar" {
+    let h = rhythm_new()
+    assert rhythm_set_beats_per_bar(h, 3u32) == 3u32
+    assert rhythm_toggle(h) == 1u32
+    assert rhythm_tick(h) == 1u32
+    assert rhythm_tick(h) == 2u32
+    assert rhythm_tick(h) == 3u32
+    assert rhythm_tick(h) == 1u32
+    assert rhythm_get_total_beats(h) == 4u64
+    assert rhythm_reset(h) == 120u32
+    assert rhythm_get_beat(h) == 0u32
+    assert rhythm_is_playing(h) == 0u32
+    assert rhythm_drop(h)
+}
+
+test "bpm clamps and interval_ms matches" {
+    assert interval_ms(120u32) == 500u32
+    assert interval_ms(60u32) == 1000u32
+    let s = initial_state()
+    assert apply_set_bpm(mut s, 10u32) == 30u32
+    assert apply_set_bpm(mut s, 999u32) == 300u32
+    assert apply_adjust_bpm(mut s, -50i32) == 250u32
+}
